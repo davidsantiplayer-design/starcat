@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Star Cat</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        .overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 5, 15, 0.95); display: flex; flex-direction: column; 
+            align-items: center; justify-content: center; z-index: 100; color: white;
+        }
+        .btn { padding: 15px 40px; font-size: 18px; background: #ff00de; color: white; border: none; border-radius: 50px; cursor: pointer; margin: 8px; font-weight: bold; box-shadow: 0 4px 0 #9d0088; transition: 0.1s; }
+        .btn:active { transform: translateY(2px); box-shadow: 0 2px 0 #9d0088; }
+        .coin-display { font-size: 24px; color: #00f0ff; margin-bottom: 20px; border: 1px solid #00f0ff; padding: 10px 30px; border-radius: 30px; background: rgba(0,0,0,0.5); }
+        #hud { position: absolute; top: 20px; width: 100%; display: none; justify-content: space-around; color: white; font-size: 26px; font-weight: bold; z-index: 50; text-shadow: 2px 2px #000; pointer-events: none; }
+        .skin-card { padding: 10px; border: 2px solid #444; margin: 5px; cursor: pointer; background: #111; width: 115px; text-align: center; display: inline-block; border-radius: 12px; }
+        .skin-card.active { border-color: #ffcc00; box-shadow: 0 0 12px #ffcc00; }
+        .price-tag { font-size: 11px; color: #00f0ff; display: block; margin-top: 5px; font-weight: bold; }
+    </style>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+</head>
+<body>
+
+    <div id="hud">
+        <div id="score-text">⭐ 0</div>
+        <div id="timer-text">02:00</div>
+    </div>
+
+    <div id="main-menu" class="overlay">
+        <h1 style="color:#ffcc00; font-size: 60px; margin-bottom: 10px; text-shadow: 0 0 20px #ffcc00;">STAR CAT</h1>
+        <div class="coin-display">SALDO: <span id="total-coins">0</span> 💰</div>
+        <button class="btn" onclick="startGame()">JOGAR</button>
+        <button class="btn" style="background:#00f0ff; color:black; box-shadow: 0 4px 0 #008fa3;" onclick="showLoja(true)">LOJA</button>
+    </div>
+
+    <div id="loja-menu" class="overlay" style="display:none">
+        <h2 style="font-size: 32px; color: #ffcc00;">LOJA DE SKINS</h2>
+        <div id="skin-list">
+            <div class="skin-card" id="card-default" onclick="buyOrSelect('default', 0)">LARANJA<br>x1 <span class="price-tag">GRÁTIS</span></div>
+            <div class="skin-card" id="card-xmas" onclick="buyOrSelect('xmas', 0)">NATAL<br>x1 <span class="price-tag">GRÁTIS</span></div>
+            <div class="skin-card" id="card-dark" onclick="buyOrSelect('dark', 500)">DARK<br>x2 <span class="price-tag">500 💰</span></div>
+            <div class="skin-card" id="card-white" onclick="buyOrSelect('white', 250)">WHITE CAT<br>x4 <span class="price-tag">250 💰</span></div>
+            <div class="skin-card" id="card-dev" onclick="buyOrSelect('dev', 2500)">MILKA<br>x20 <span class="price-tag">2500 💰</span></div>
+        </div>
+        <p id="loja-msg" style="color:#ff00de; font-weight: bold; height: 20px; margin: 15px 0;"></p>
+        <button class="btn" onclick="showLoja(false)">VOLTAR</button>
+    </div>
+
+    <div id="over-menu" class="overlay" style="display:none">
+        <h1 style="color:#ffcc00;">TEMPO ESGOTADO!</h1>
+        <div id="result-text" style="font-size:26px; margin:20px;"></div>
+        <button class="btn" onclick="startGame()">JOGAR DE NOVO</button>
+        <button class="btn" style="background:#555; box-shadow: 0 4px 0 #333;" onclick="location.reload()">MENU</button>
+    </div>
+
+    <script>
+        let scene, camera, renderer, player, tail, stars = [], gameRunning = false, gameEnded = false;
+        let score = 0, timeLeft = 120, timerInt, spawnInt;
+        const MAP_SIZE = 42;
+        const keys = {};
+
+        let coins = parseInt(localStorage.getItem('starCat_final_coins')) || 80;
+        let currentSkin = localStorage.getItem('starCat_final_skin') || 'default';
+        let ownedSkins = JSON.parse(localStorage.getItem('starCat_owned_skins')) || ['default', 'xmas'];
+        const mults = { default: 1, xmas: 1, dark: 2, white: 4, dev: 20 };
+
+        function init() {
+            scene = new THREE.Scene();
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+            
+            window.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+            window.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+            updateUI();
+            animate();
+        }
+
+        function createTree(x, z) {
+            const group = new THREE.Group();
+            const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.3, 1.2), new THREE.MeshBasicMaterial({color: 0x4b2d1f}));
+            const leaves = new THREE.Mesh(new THREE.SphereGeometry(0.8, 8, 8), new THREE.MeshBasicMaterial({color: 0x1a5a1a}));
+            leaves.position.y = 1; group.add(trunk); group.add(leaves);
+            group.position.set(x, 0.6, z); scene.add(group);
+        }
+
+        function createCactus(x, z) {
+            const group = new THREE.Group();
+            const body = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2, 0.4), new THREE.MeshBasicMaterial({color: 0x2d5a27}));
+            const arm = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.3, 0.3), new THREE.MeshBasicMaterial({color: 0x2d5a27}));
+            arm.position.y = 0.5; group.add(body); group.add(arm);
+            group.position.set(x, 1, z); scene.add(group);
+        }
+
+        function createCatModel() {
+            player = new THREE.Group();
+            let bodyCol = 0xffa500;
+            let legCol = 0xffa500;
+            let eyeCol = 0x00ff00;
+            let snoutCol = 0xffffff;
+            let hasStripes = true;
+
+            switch(currentSkin) {
+                case 'dark':
+                    bodyCol = 0x0a0a0a; legCol = 0x0a0a0a; eyeCol = 0x39ff14; hasStripes = false; break;
+                case 'white':
+                    bodyCol = 0xffffff; legCol = 0xffffff; eyeCol = 0x000000; snoutCol = 0xffc0cb; hasStripes = false; break;
+                case 'dev':
+                    bodyCol = 0x0a0a0a; legCol = 0xffffff; eyeCol = 0x00ffff; hasStripes = false; break;
+            }
+
+            const body = new THREE.Mesh(new THREE.BoxGeometry(1, 0.8, 1.4), new THREE.MeshBasicMaterial({color: bodyCol}));
+            body.position.y = 0.6; player.add(body);
+
+            if (hasStripes) {
+                const stripeMat = new THREE.MeshBasicMaterial({color: 0x8b4513});
+                for(let i = 0; i < 3; i++) {
+                    const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.05, 0.15), stripeMat);
+                    stripe.position.set(0, 0.4, -0.3 + (i * 0.3));
+                    body.add(stripe);
+                }
+            }
+
+            if(currentSkin === 'dev') {
+                const belly = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.4, 1), new THREE.MeshBasicMaterial({color: 0xffffff}));
+                belly.position.y = 0.45; player.add(belly);
+            }
+
+            const head = new THREE.Mesh(new THREE.BoxGeometry(0.8, 0.7, 0.7), new THREE.MeshBasicMaterial({color: bodyCol}));
+            head.position.set(0, 1.1, 0.4); player.add(head);
+
+            if(currentSkin === 'xmas') {
+                const hatBase = new THREE.Mesh(new THREE.ConeGeometry(0.35, 0.6, 8), new THREE.MeshBasicMaterial({color: 0xff0000}));
+                hatBase.position.set(0, 0.5, 0); head.add(hatBase);
+                const hatTip = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({color: 0xffffff}));
+                hatTip.position.set(0, 0.8, 0); head.add(hatTip);
+            }
+
+            const snout = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.2, 0.15), new THREE.MeshBasicMaterial({color: snoutCol}));
+            snout.position.set(0, 1, 0.7); player.add(snout);
+
+            const eyeGeo = new THREE.BoxGeometry(0.12, 0.12, 0.12);
+            const eyeMat = new THREE.MeshBasicMaterial({color: eyeCol});
+            const eyeL = new THREE.Mesh(eyeGeo, eyeMat); eyeL.position.set(-0.2, 1.2, 0.72); player.add(eyeL);
+            const eyeR = eyeL.clone(); eyeR.position.x = 0.2; player.add(eyeR);
+
+            const legMat = new THREE.MeshBasicMaterial({color: legCol});
+            [[-0.35, 0.2, 0.4], [0.35, 0.2, 0.4], [-0.35, 0.2, -0.4], [0.35, 0.2, -0.4]].forEach(pos => {
+                const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.4), legMat);
+                leg.position.set(...pos); player.add(leg);
+            });
+
+            tail = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 1), new THREE.MeshBasicMaterial({color: bodyCol}));
+            tail.position.set(0, 0.8, -0.8); tail.rotation.x = -Math.PI/4;
+            player.add(tail);
+
+            scene.add(player);
+        }
+
+        function buyOrSelect(skinId, price) {
+            const msg = document.getElementById('loja-msg');
+            if (ownedSkins.includes(skinId)) {
+                currentSkin = skinId;
+                localStorage.setItem('starCat_final_skin', skinId);
+                msg.style.color = "#00ff00"; msg.innerText = "EQUIPADO!";
+            } else {
+                if (coins >= price) {
+                    coins -= price; ownedSkins.push(skinId); currentSkin = skinId;
+                    localStorage.setItem('starCat_final_coins', coins);
+                    localStorage.setItem('starCat_final_skin', skinId);
+                    localStorage.setItem('starCat_owned_skins', JSON.stringify(ownedSkins));
+                    msg.style.color = "#00ff00"; msg.innerText = "COMPRADO!";
+                } else {
+                    msg.style.color = "#ff0000"; msg.innerText = "MOEDAS INSUFICIENTES!";
+                }
+            }
+            updateUI();
+        }
+
+        function setupLevel() {
+            while(scene.children.length > 0) scene.remove(scene.children[0]);
+            stars = [];
+            const isDesert = Math.random() > 0.5;
+            scene.background = new THREE.Color(isDesert ? 0x221100 : 0x000811);
+            scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+            const ground = new THREE.Mesh(new THREE.PlaneGeometry(MAP_SIZE*2, MAP_SIZE*2), new THREE.MeshBasicMaterial({color: isDesert ? 0xd2a679 : 0x143b14}));
+            ground.rotation.x = -Math.PI/2; scene.add(ground);
+            
+            const wallMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.1 });
+            [[0,MAP_SIZE],[0,-MAP_SIZE],[MAP_SIZE,0],[-MAP_SIZE,0]].forEach(p => {
+                const wall = new THREE.Mesh(new THREE.BoxGeometry(p[0]?1:MAP_SIZE*2, 8, p[1]?1:MAP_SIZE*2), wallMat);
+                wall.position.set(p[0], 4, p[1]); scene.add(wall);
+            });
+
+            for(let i=0; i<15; i++) {
+                let rx = (Math.random()-0.5)*(MAP_SIZE*1.7);
+                let rz = (Math.random()-0.5)*(MAP_SIZE*1.7);
+                if(isDesert) createCactus(rx, rz); else createTree(rx, rz);
+            }
+        }
+
+        function spawnStar() {
+            if(!gameRunning || stars.length >= 5) return;
+            const isBig = Math.random() < 0.2;
+            const star = new THREE.Mesh(new THREE.OctahedronGeometry(isBig ? 1.5 : 0.85), new THREE.MeshBasicMaterial({color: isBig ? 0xff00ff : 0xffff00}));
+            star.position.set((Math.random()-0.5)*(MAP_SIZE*1.7), 1, (Math.random()-0.5)*(MAP_SIZE*1.7));
+            star.userData = { isBig };
+            scene.add(star);
+            stars.push(star);
+        }
+
+        function startGame() {
+            gameEnded = false; gameRunning = true; score = 0; timeLeft = 120;
+            document.querySelectorAll('.overlay').forEach(o => o.style.display = 'none');
+            document.getElementById('hud').style.display = 'flex';
+            setupLevel(); createCatModel();
+            clearInterval(timerInt); clearInterval(spawnInt);
+            timerInt = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timer-text').innerText = `0${Math.floor(timeLeft/60)}:${timeLeft%60<10?'0':''}${timeLeft%60}`;
+                if(timeLeft <= 0) finishGame();
+            }, 1000);
+            spawnInt = setInterval(spawnStar, 2000);
+            for(let i=0; i<3; i++) spawnStar();
+        }
+
+        function finishGame() {
+            if(gameEnded) return;
+            gameEnded = true; gameRunning = false;
+            clearInterval(timerInt); clearInterval(spawnInt);
+            coins += score;
+            localStorage.setItem('starCat_final_coins', coins);
+            document.getElementById('over-menu').style.display = 'flex';
+            document.getElementById('result-text').innerHTML = `GANHASTE: ${score} 💰<br>NOVO SALDO: ${coins} 💰`;
+            updateUI();
+        }
+
+        function showLoja(b) { document.getElementById('loja-menu').style.display = b ? 'flex' : 'none'; }
+        
+        function updateUI() {
+            document.getElementById('total-coins').innerText = coins;
+            document.querySelectorAll('.skin-card').forEach(c => {
+                const id = c.id.replace('card-','');
+                c.classList.toggle('active', currentSkin === id);
+                if(ownedSkins.includes(id)) {
+                    const tag = c.querySelector('.price-tag');
+                    if(tag) tag.innerText = "EQUIPADO";
+                }
+            });
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+            if(gameRunning && player) {
+                const s = 0.65;
+                let moved = false;
+                if(keys.w) { player.position.z -= s; player.rotation.y = Math.PI; moved = true; }
+                if(keys.s) { player.position.z += s; player.rotation.y = 0; moved = true; }
+                if(keys.a) { player.position.x -= s; player.rotation.y = -Math.PI/2; moved = true; }
+                if(keys.d) { player.position.x += s; player.rotation.y = Math.PI/2; moved = true; }
+                
+                player.position.x = Math.max(Math.min(player.position.x, MAP_SIZE-1.5), -MAP_SIZE+1.5);
+                player.position.z = Math.max(Math.min(player.position.z, MAP_SIZE-1.5), -MAP_SIZE+1.5);
+
+                camera.position.set(player.position.x, 18, player.position.z + 20);
+                camera.lookAt(player.position);
+
+                if(moved && tail) tail.rotation.z = Math.sin(Date.now()*0.012)*0.45;
+
+                for(let i = stars.length - 1; i >= 0; i--) {
+                    stars[i].rotation.y += 0.05;
+                    if(player.position.distanceTo(stars[i].position) < 2.3) {
+                        score += (stars[i].userData.isBig ? 3 : 1) * mults[currentSkin];
+                        document.getElementById('score-text').innerText = "⭐ " + score;
+                        scene.remove(stars[i]); stars.splice(i, 1);
+                    }
+                }
+            }
+            renderer.render(scene, camera);
+        }
+        init();
+    </script>
+</body>
+</html>
